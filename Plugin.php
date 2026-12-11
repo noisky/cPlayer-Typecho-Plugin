@@ -8,7 +8,7 @@ date_default_timezone_set('PRC');
  * @package cPlayer
  * @author journey.ad（原作者）
  * @author 饭饭
- * @version 2.0.1
+ * @version 2.0.2
  * @dependence 13.12.12-*
  * @link https://github.com/noisky/cPlayer-Typecho-Plugin
  */
@@ -17,7 +17,7 @@ class cPlayer_Plugin implements Typecho_Plugin_Interface
 {
     //此变量用以在一个变量中区分多个播放器实例
     protected static $playerID = 0;
-    protected static $VERSION = '2.0.1';
+    protected static $VERSION = '2.0.2';
     /**
      * 激活插件方法,如果激活失败,直接抛出异常
      * 
@@ -360,6 +360,32 @@ class cPlayer_Plugin implements Typecho_Plugin_Interface
         echo <<<EOF
 <!-- cPlayer Start -->
 <script>var cPlayers = [];var cPlayerOptions = [];</script>
+<style>
+/* 播放按钮：加载中三角变淡并显示转圈 */
+c-player .play-icon { position: relative; }
+c-player.cp-loading .play-icon svg { opacity: .35; }
+c-player.cp-loading .play-icon::after {
+  content: ""; position: absolute; top: 3px; right: 3px; bottom: 3px; left: 3px;
+  border: 3px solid rgba(255,255,255,.35); border-top-color: #fff;
+  border-radius: 50%; box-sizing: border-box; pointer-events: none;
+  animation: cp-spin .8s linear infinite;
+}
+/* 进度条：加载中显示流光 */
+c-player.cp-loading .time-body {
+  background-image: linear-gradient(90deg, #ccc 0, #9bd 50%, #ccc 100%);
+  background-size: 200% 100%;
+  animation: cp-shimmer 1.2s linear infinite;
+}
+/* 加载失败：按钮变灰 */
+c-player.cp-error .play-icon { background-color: #bbb; }
+@keyframes cp-spin { to { transform: rotate(360deg); } }
+@keyframes cp-shimmer { to { background-position: -200% 0; } }
+/* 尊重“减少动态效果”设置 */
+@media (prefers-reduced-motion: reduce) {
+  c-player.cp-loading .play-icon::after,
+  c-player.cp-loading .time-body { animation-duration: 3s; }
+}
+</style>
 <!-- cPlayer End -->
 EOF;
     }
@@ -394,6 +420,57 @@ EOF;
 "use strict";
 (function(){
 var cp = function(){
+    // 加载态控制：点击播放到真正出声之间显示过渡效果
+    var bindLoading = function(element, music){
+        var root = element.querySelector('c-player');
+        var btn = root && root.querySelector('.play-icon');
+        var slowTimer = null;
+        if(!root || !btn) return;
+        var on = function(){
+            root.classList.remove('cp-error');
+            root.classList.add('cp-loading');
+            btn.setAttribute('aria-busy', 'true');
+            btn.setAttribute('title', '音乐加载中…');
+            clearTimeout(slowTimer);
+            // 超过 8 秒仍未出声，提示网络较慢
+            slowTimer = setTimeout(function(){ btn.setAttribute('title', '网络较慢，仍在加载…'); }, 8000);
+        };
+        var off = function(){
+            clearTimeout(slowTimer);
+            root.classList.remove('cp-loading');
+            btn.removeAttribute('aria-busy');
+            // 失败状态保留重试提示
+            if(!root.classList.contains('cp-error')) btn.removeAttribute('title');
+        };
+        // 开始加载：点击播放时数据不足，或播放中缓冲不足
+        music.addEventListener('play', function(){ if(music.readyState < 3) on(); });
+        music.addEventListener('waiting', on);
+        // 结束加载：真正出声、暂停、播放结束、被清空
+        music.addEventListener('playing', off);
+        music.addEventListener('pause', off);
+        music.addEventListener('ended', off);
+        music.addEventListener('emptied', off);
+        // 加载失败：复位播放图标并标记错误
+        music.addEventListener('error', function(){
+            off();
+            music.pause();
+            root.classList.add('cp-error');
+            btn.setAttribute('title', '加载失败，点击重试');
+        });
+        // 失败后再次点击：必须先 load() 才会重新请求
+        btn.addEventListener('click', function(){ if(music.error) music.load(); }, true);
+        // 未加载完成时拦截进度条拖动，避免 duration 为 NaN 抛错
+        root.addEventListener('mousedown', function(ev){
+            var t = ev.target;
+            while(t && t !== root){
+                if(t.classList && t.classList.contains('time')){
+                    if(!isFinite(music.duration)) ev.stopPropagation();
+                    return;
+                }
+                t = t.parentNode;
+            }
+        }, true);
+    };
     var len = cPlayerOptions.length;
     for(var i=0;i<len;i++){
         var element = document.getElementById('player' + cPlayerOptions[i]['id'])
@@ -404,6 +481,9 @@ var cp = function(){
             element: element,
             list: cPlayerOptions[i]['list'],
         });
+        // 不预载：点击播放前不请求音频
+        cPlayers[i].music.preload = 'none';
+        bindLoading(element, cPlayers[i].music);
         if(cPlayerOptions[i]['autoplay'] === 'true') cPlayers[i].music.autoplay = true;
     };
     cPlayers = [];cPlayerOptions = [];
