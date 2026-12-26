@@ -8,7 +8,7 @@ date_default_timezone_set('PRC');
  * @package cPlayer
  * @author journey.ad（原作者）
  * @author 饭饭
- * @version 2.0.2
+ * @version 2.0.3
  * @dependence 13.12.12-*
  * @link https://github.com/noisky/cPlayer-Typecho-Plugin
  */
@@ -17,7 +17,8 @@ class cPlayer_Plugin implements Typecho_Plugin_Interface
 {
     //此变量用以在一个变量中区分多个播放器实例
     protected static $playerID = 0;
-    protected static $VERSION = '2.0.2';
+    protected static $hasPlayer = false;
+    protected static $VERSION = '2.0.3';
     /**
      * 激活插件方法,如果激活失败,直接抛出异常
      * 
@@ -356,10 +357,38 @@ class cPlayer_Plugin implements Typecho_Plugin_Interface
      */
     public static function header()
     {
+        // 样式与脚本改为在 footer() 按需输出，保留空方法以兼容已激活站点的钩子注册。
+    }
+
+
+    /**
+     * 尾部解析播放器属性并构造播放器
+     *
+     *
+     * @return void
+     */
+    public static function footer()
+    {
+        if (!self::$hasPlayer) {
+            return;
+        }
+        $playerurl = Helper::options()->pluginUrl.'/cPlayer/assets/dist/';
         $VERSION = self::$VERSION;
+        $cdn = Typecho_Widget::widget('Widget_Options')->plugin('cPlayer')->cdn;
+        $cdn = trim((string)$cdn);
+        $scripturl = $cdn
+            ? rtrim($cdn, '/').'/cplayer.js?v='.$VERSION
+            : $playerurl.'cplayer.js?v='.$VERSION;
+        // 将配置生成的地址安全写入 JavaScript
+        $scripturlJs = json_encode(
+            $scripturl,
+            JSON_HEX_TAG
+            | JSON_HEX_AMP
+            | JSON_HEX_APOS
+            | JSON_HEX_QUOT
+        );
         echo <<<EOF
 <!-- cPlayer Start -->
-<script>var cPlayers = [];var cPlayerOptions = [];</script>
 <style>
 /* 播放按钮：加载中三角变淡并显示转圈 */
 c-player .play-icon { position: relative; }
@@ -386,39 +415,14 @@ c-player.cp-error .play-icon { background-color: #bbb; }
   c-player.cp-loading .time-body { animation-duration: 3s; }
 }
 </style>
-<!-- cPlayer End -->
-EOF;
-    }
-
-
-    /**
-     * 尾部解析播放器属性并构造播放器
-     *
-     *
-     * @return void
-     */
-    public static function footer()
-    {
-        $playerurl = Helper::options()->pluginUrl.'/cPlayer/assets/dist/';
-        $VERSION = self::$VERSION;
-        $cdn = Typecho_Widget::widget('Widget_Options')->plugin('cPlayer')->cdn;
-        $cdn = trim((string)$cdn);
-        $scripturl = $cdn
-            ? rtrim($cdn, '/').'/cplayer.js?v='.$VERSION
-            : $playerurl.'cplayer.js?v='.$VERSION;
-        // 将配置生成的地址安全写入 JavaScript
-        $scripturlJs = json_encode(
-            $scripturl,
-            JSON_HEX_TAG
-            | JSON_HEX_AMP
-            | JSON_HEX_APOS
-            | JSON_HEX_QUOT
-        );
-        echo <<<EOF
-<!-- cPlayer Start -->
-<script async>
+<script>
 "use strict";
 (function(){
+var cPlayers = window.cPlayers = window.cPlayers || [];
+var cPlayerOptions = window.cPlayerOptions = window.cPlayerOptions || [];
+if (!cPlayerOptions.length) {
+    return;
+}
 var cp = function(){
     // 加载态控制：点击播放到真正出声之间显示过渡效果
     var bindLoading = function(element, music){
@@ -486,7 +490,7 @@ var cp = function(){
         bindLoading(element, cPlayers[i].music);
         if(cPlayerOptions[i]['autoplay'] === 'true') cPlayers[i].music.autoplay = true;
     };
-    cPlayers = [];cPlayerOptions = [];
+    window.cPlayers = [];window.cPlayerOptions = [];
 };
 var script = document.createElement('script');
 script.type = "text/javascript";
@@ -636,8 +640,9 @@ EOF;
             | JSON_HEX_QUOT
             | JSON_UNESCAPED_UNICODE
         );
+        self::$hasPlayer = true;
         $playerCode .= <<<EOF
-<script>cPlayerOptions.push({$js});</script>
+<script>(window.cPlayerOptions=window.cPlayerOptions||[]).push({$js});</script>
 EOF;
 
         return $playerCode;

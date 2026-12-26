@@ -17,6 +17,7 @@
 - 保持 `[player]`、`[mp3]`、`[lrc]`、`[tlrc]` 短代码兼容
 - 2.0.1 增强缓存并发读写、外部请求校验，以及内联脚本数据的安全输出
 - 2.0.2 默认关闭音频预加载（`preload="none"`），避免页面加载时抢占带宽，并补充点击播放时的加载过渡与失败重试交互
+- 2.0.3 改为按需加载，仅在页面解析出有效 `[player]` 播放器时输出加载态样式并加载 `cplayer.js`，无播放器页面零输出
 
 ## 安装
 
@@ -44,7 +45,7 @@ https://cdn.example.com/cPlayer/
 实际加载地址为：
 
 ```text
-https://cdn.example.com/cPlayer/cplayer.js?v=2.0.2
+https://cdn.example.com/cPlayer/cplayer.js?v=2.0.3
 ```
 
 CDN 前缀应指向 `cplayer.js` 所在目录。播放器脚本使用跨域加载，CDN
